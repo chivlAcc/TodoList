@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    /* CSS tidak berubah, tetapi disertakan lagi untuk kelengkapan */
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f4f4f9;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 600px;
+      background: #fff;
+      padding: 25px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    h1 {
+      color: #333;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    ul {
+      list-style-type: none;
+      padding: 0;
+    }
+    li {
+      padding: 12px 8px;
+      border-bottom: 1px solid #ddd;
+      display: flex;
+      align-items: center;
+      transition: background-color 0.2s;
+    }
+    li:last-child {
+      border-bottom: none;
+    }
+    li.completed label {
+      text-decoration: line-through;
+      color: #888;
+    }
+    input[type="checkbox"] {
+      margin-right: 15px;
+      min-width: 18px;
+      min-height: 18px;
+    }
+    label {
+      flex-grow: 1;
+    }
+    .controls {
+      text-align: center;
+      margin-top: 20px;
+    }
+    #toggle-mode-btn {
+      padding: 10px 20px;
+      font-size: 16px;
+      background-color: #007bff;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+    #toggle-mode-btn:hover {
+      background-color: #0056b3;
+    }
+    #status-message {
+      text-align: center;
+      font-style: italic;
+      color: #777;
+      padding: 10px;
+      min-height: 20px;
+    }
+    /* Style baru untuk pesan error */
+    #status-message.error {
+      color: #D8000C; /* Merah */
+      background-color: #FFD2D2;
+      border-radius: 5px;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>To-do List Produktif Hari Ini!</h1>
+    <!-- Elemen status yang bisa menampilkan pesan loading dan error -->
+    <div id="status-message">Memuat daftar pekerjaan...</div>
+    <ul id="todo-list">
+      <!-- Daftar pekerjaan akan dimuat di sini -->
+    </ul>
+    <div class="controls">
+      <button id="toggle-mode-btn">Ubah Mode</button>
+    </div>
+  </div>
+
+  <script>
+    let isEditMode = false;
+    const statusMessageEl = document.getElementById('status-message');
+    const todoListEl = document.getElementById('todo-list');
+
+    // Fungsi untuk menampilkan pesan error kepada pengguna
+    function handleError(error) {
+      statusMessageEl.textContent = error.message;
+      statusMessageEl.className = 'error'; // Terapkan style error
+      console.error(error); // Tampilkan juga di console untuk debugging
+    }
+    
+    // Fungsi untuk membersihkan pesan status/error
+    function clearStatus() {
+        statusMessageEl.textContent = '';
+        statusMessageEl.className = '';
+    }
+
+    // Fungsi untuk memuat daftar pekerjaan
+    function loadTasks() {
+      statusMessageEl.textContent = 'Memuat daftar pekerjaan...';
+      statusMessageEl.className = '';
+      google.script.run
+        .withSuccessHandler(renderTasks)
+        .withFailureHandler(handleError) // Penangan error ditambahkan di sini
+        .getTasks();
+    }
+
+    // Fungsi untuk menampilkan daftar pekerjaan
+    function renderTasks(tasks) {
+      todoListEl.innerHTML = ''; 
+
+      if (tasks.length === 0) {
+        statusMessageEl.textContent = 'Tidak ada pekerjaan. Tambahkan di Google Sheets!';
+        return;
+      }
+      
+      clearStatus(); // Hapus pesan 'memuat' jika berhasil
+
+      tasks.forEach(task => {
+        const li = document.createElement('li');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = task.status;
+        checkbox.disabled = true; 
+        checkbox.dataset.row = task.rowNum; 
+        
+        const label = document.createElement('label');
+        label.textContent = task.text;
+
+        if (task.status) {
+          li.classList.add('completed');
+        }
+
+        checkbox.addEventListener('change', handleCheckboxChange);
+
+        li.appendChild(checkbox);
+        li.appendChild(label);
+        todoListEl.appendChild(li);
+      });
+    }
+
+    // Fungsi untuk menangani perubahan mode
+    function toggleMode() {
+      isEditMode = !isEditMode;
+      const button = document.getElementById('toggle-mode-btn');
+      const checkboxes = document.querySelectorAll('#todo-list input[type="checkbox"]');
+
+      if (isEditMode) {
+        button.textContent = 'Simpan & Keluar Mode Ubah';
+        button.style.backgroundColor = '#28a745';
+        checkboxes.forEach(cb => cb.disabled = false);
+        alert('Mode Ubah Aktif! Anda sekarang bisa mencentang daftar pekerjaan.');
+      } else {
+        button.textContent = 'Ubah Mode';
+        button.style.backgroundColor = '#007bff';
+        checkboxes.forEach(cb => cb.disabled = true);
+        clearStatus(); // Bersihkan pesan error jika ada saat keluar mode
+      }
+    }
+
+    // Fungsi yang dipanggil saat checkbox diubah
+    function handleCheckboxChange(event) {
+      const checkbox = event.target;
+      const rowNum = parseInt(checkbox.dataset.row, 10);
+      const newStatus = checkbox.checked;
+      const originalStatus = !newStatus; // Simpan status asli untuk pemulihan
+
+      // Update UI sementara
+      checkbox.parentElement.classList.toggle('completed', newStatus);
+      statusMessageEl.textContent = "Menyimpan...";
+      statusMessageEl.className = '';
+
+      // Kirim pembaruan ke server
+      google.script.run
+        .withSuccessHandler(() => {
+            statusMessageEl.textContent = "Berhasil disimpan!";
+            // Hapus pesan setelah beberapa saat
+            setTimeout(clearStatus, 2000);
+        })
+        .withFailureHandler(error => {
+            // JIKA GAGAL: Kembalikan checkbox ke status semula
+            checkbox.checked = originalStatus;
+            checkbox.parentElement.classList.toggle('completed', originalStatus);
+            
+            // Beri tahu pengguna tentang kegagalan
+            handleError(error);
+        })
+        .updateTaskStatus(rowNum, newStatus);
+    }
+    
+    document.getElementById('toggle-mode-btn').addEventListener('click', toggleMode);
+    document.addEventListener('DOMContentLoaded', loadTasks);
+  </script>
+</body>
+</html>
